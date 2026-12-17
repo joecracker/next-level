@@ -113,7 +113,7 @@ export function initNextLevel() {
     }, 8000); // small debounce so a burst of edits right at the daily mark doesn't double-fire
   }
   function newProject(name?: string, cat?: string): Project {
-    return { id: uid(), name: name||'New Project', customer: '', category: cat||'Kitchen', scope: 'Full Build', photos: [] };
+    return { id: uid(), name: name||'New Project', customer: '', category: cat||'', scope: 'Full Build', photos: [] };
   }
 
   // Design pages: a job holds a list of drawings. A job drawn before pages existed gets its one drawing as the first page.

@@ -32,7 +32,8 @@ let cachedToken: TokenInfo | null = loadToken();
 
 function loadToken(): TokenInfo | null {
   try {
-    const raw = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    // Kept in localStorage so reopening the app within the hour needs no Google window at all.
+    const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as TokenInfo;
     if (parsed.expiresAt > Date.now()) return parsed;
@@ -46,7 +47,7 @@ function storeToken(t: TokenInfo) {
   cachedToken = t;
   markSignedIn(true);
   try {
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(t));
+    localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(t));
   } catch {
     /* ignore */
   }
@@ -55,7 +56,7 @@ function storeToken(t: TokenInfo) {
 function clearToken() {
   cachedToken = null;
   try {
-    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
   } catch {
     /* ignore */
   }
@@ -105,6 +106,31 @@ function markSignedIn(on: boolean) {
   }
 }
 
+// The Google account this app signed in with, so Google can skip asking "which account?" on renewals.
+// Read from Drive itself after a sign-in (no email is written into the app's code).
+const HINT_KEY = 'gdrive_account_hint_v1';
+function accountHint(): string {
+  try {
+    return localStorage.getItem(HINT_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+function learnAccountHint(accessToken: string) {
+  if (accountHint()) return;
+  fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d: any) => {
+      const email = d?.user?.emailAddress;
+      if (email) localStorage.setItem(HINT_KEY, String(email));
+    })
+    .catch(() => {
+      /* no hint: Google may ask which account, as before */
+    });
+}
+
 export async function connectDrive(clientId: string, silent = false): Promise<void> {
   if (!clientId) {
     throw new Error('Google Client ID not configured. See GOOGLE_DRIVE_SETUP.md.');
@@ -114,6 +140,7 @@ export async function connectDrive(clientId: string, silent = false): Promise<vo
     tokenClient = window.google!.accounts.oauth2.initTokenClient({
       client_id: clientId,
       scope: DRIVE_SCOPE,
+      ...(accountHint() ? { hint: accountHint() } : {}),
       callback: (resp: any) => {
         if (resp.error) {
           reject(new Error(resp.error));
@@ -123,6 +150,7 @@ export async function connectDrive(clientId: string, silent = false): Promise<vo
           accessToken: resp.access_token,
           expiresAt: Date.now() + (Number(resp.expires_in || 3600) - 60) * 1000,
         });
+        learnAccountHint(resp.access_token);
         resolve();
       },
       error_callback: (err: any) => {
@@ -137,6 +165,11 @@ export function disconnectDrive() {
   const token = cachedToken?.accessToken;
   clearToken();
   markSignedIn(false);
+  try {
+    localStorage.removeItem(HINT_KEY);
+  } catch {
+    /* ignore */
+  }
   if (token && window.google?.accounts?.oauth2?.revoke) {
     window.google.accounts.oauth2.revoke(token, () => {
       /* noop */
@@ -144,7 +177,7 @@ export function disconnectDrive() {
   }
 }
 
-// Google's pass lasts about an hour and is kept only until the app is closed. A new one can only be
+// Google's pass lasts about an hour. A new one can only be
 // asked for right after a tap: browsers block Google's window otherwise, which is why a renewal in the
 // middle of filing (after the PDF or Excel was built) used to fail and look like being signed out.
 // So when this browser has signed in before and the pass is missing or about to run out, the next tap

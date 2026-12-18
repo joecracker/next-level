@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type } from "@google/genai";
+import { runAi } from "../../server/ai";
 
 // Cloudflare Worker route (built with `wrangler pages functions build`) - serves POST /api/design-piece
 // The Design Studio's "Ask AI to build it" helper: turns a plain description of a custom piece (a linen tower,
@@ -6,6 +7,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 // It only ever returns data (a list of parts), never code. The app checks and clamps every number it gets back.
 
 interface Env {
+  ANTHROPIC_API_KEY?: string; // when set, the helper asks Claude instead of Gemini
   GEMINI_API_KEY?: string;
   AI_API_KEY?: string; // older name for the same key
 }
@@ -74,7 +76,7 @@ ${answers.length ? "Their answers to your questions (do not ask again):\n" + ans
 ${current ? "Current parts of the piece (change these as asked): " + current : "There is no current piece; design a new one."}`;
 
     const num = { type: Type.NUMBER };
-    const response = await generateWithFallback(ai, {
+    const response = await runAi(env, (p) => generateWithFallback(ai, p), {
       contents: prompt,
       config: {
         responseMimeType: "application/json",

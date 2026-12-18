@@ -1,10 +1,12 @@
 import { GoogleGenAI, Type } from "@google/genai";
+import { runAi } from "../../server/ai";
 
 // Cloudflare Worker route (built with `wrangler pages functions build`) — serves POST /api/format-section
 // Polish for the Capture screen: turns a contractor's spoken/typed job notes into one clean,
 // ordered scope list, from tear-out through debris removal.
 
 interface Env {
+  ANTHROPIC_API_KEY?: string; // when set, the helper asks Claude instead of Gemini
   GEMINI_API_KEY?: string;
   // Older deployments set the same key under this name; accept either.
   AI_API_KEY?: string;
@@ -116,7 +118,7 @@ Return JSON in this format:
   "summary": "Brief 1-sentence summary of changes made"
 }`;
 
-    const response = await generateWithFallback(ai, {
+    const response = await runAi(env, (p) => generateWithFallback(ai, p), {
       contents: prompt,
       config: {
         responseMimeType: "application/json",

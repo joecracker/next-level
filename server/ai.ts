@@ -39,15 +39,24 @@ async function askClaude(key: string, prompt: string, schema: unknown, temperatu
         max_tokens: 4000,
         ...(typeof temperature === "number" ? { temperature } : {}),
         tools: [{ name: "answer", description: "Give the answer in exactly this shape.", input_schema: toJsonSchema(schema) }],
-        tool_choice: { type: "tool", name: "answer" },
+        // Sonnet 5.5 refuses a forced tool choice, so it is asked plainly and the answer is read
+        // from the tool call, or from JSON in its text if it answers that way.
+        tool_choice: { type: "auto" },
+        system: "Always answer by calling the answer tool exactly once. Do not reply with plain text.",
         messages: [{ role: "user", content: prompt }],
       }),
     });
     if (!res.ok) throw new Error(`Claude said ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const data = (await res.json()) as { content?: Array<{ type: string; input?: unknown }> };
+    const data = (await res.json()) as { content?: Array<{ type: string; input?: unknown; text?: string }> };
     const block = (data.content || []).find((b) => b.type === "tool_use");
-    if (!block) throw new Error("Claude gave no answer");
-    return { text: JSON.stringify(block.input ?? {}) };
+    if (block) return { text: JSON.stringify(block.input ?? {}) };
+    const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("");
+    const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+    if (json) {
+      JSON.parse(json); // throws if it is not real JSON
+      return { text: json };
+    }
+    throw new Error("Claude gave no answer");
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw new Error("Claude took too long to answer. Try again.");
     throw error;

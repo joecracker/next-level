@@ -144,15 +144,44 @@ export function disconnectDrive() {
   }
 }
 
+// Google's pass lasts about an hour and is kept only until the app is closed. A new one can only be
+// asked for right after a tap: browsers block Google's window otherwise, which is why a renewal in the
+// middle of filing (after the PDF or Excel was built) used to fail and look like being signed out.
+// So when this browser has signed in before and the pass is missing or about to run out, the next tap
+// anywhere in the app renews it in the background, before any Drive work needs it.
+let renewing: Promise<void> | null = null;
+const TAP_CLIENT_ID: string = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID || '';
+function needsRenewal(): boolean {
+  return wasSignedIn() && !(cachedToken && cachedToken.expiresAt > Date.now() + 5 * 60 * 1000);
+}
+function renewOnTap() {
+  if (!TAP_CLIENT_ID || renewing || !needsRenewal() || !window.google?.accounts?.oauth2) return;
+  renewing = connectDrive(TAP_CLIENT_ID, false)
+    .catch(() => {
+      /* the next Drive step says what to do */
+    })
+    .finally(() => {
+      renewing = null;
+    });
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', renewOnTap, true);
+  window.addEventListener('keydown', renewOnTap, true);
+  // Have Google's sign-in code ready, so a tap can renew straight away.
+  if (wasSignedIn()) void loadGisScript().catch(() => {});
+}
+
 async function ensureToken(clientId: string): Promise<string> {
   if (cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.accessToken;
+  if (renewing) await renewing; // the tap that started this is already renewing the pass
+  if (cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.accessToken;
   if (wasSignedIn()) {
-    // Signed in before and the hour has run out: renew quietly, with no sign-in screen.
+    // Signed in before: try a quiet renewal. If Google wants a tap, keep the remembered sign-in
+    // (so the next tap renews it) and say so plainly.
     try {
       await connectDrive(clientId, true);
     } catch {
-      markSignedIn(false);
-      throw new Error('Google sign-in has run out. Sign in again, then try once more.');
+      throw new Error('Google needs one more tap to renew the sign-in. Tap the button again.');
     }
   } else {
     await connectDrive(clientId);

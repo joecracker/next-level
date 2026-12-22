@@ -10,12 +10,14 @@ import { BUILD_STAMP } from './buildStamp';
 
 export type CapturePhoto = { id: string; caption: string; note: string; timestamp: string };
 export type ScratchItem = { id: string; text: string };
+export type MaterialRow = { id: string; desc: string; qty: string; price: string };
 export type CaptureData = {
   id: string; name: string;
   customer: string; phone: string; address: string; date: string;
   jobDesc: string; jobNotes: string; email: string;
   photos: CapturePhoto[];
   scratch: ScratchItem[];
+  materials: MaterialRow[];
   polished: string[] | null; polishedFrom: string; polishUndo: string | null;
 };
 export type CapturePatch = Partial<Pick<CaptureData, 'customer' | 'phone' | 'address' | 'date' | 'jobDesc' | 'jobNotes' | 'email'>>;
@@ -588,6 +590,39 @@ export default function CaptureScreen({ onHome, onFull, onTakePhoto }: {
     </section>
   );
 
+  const materials = data.materials || [];
+  const setMats = (items: MaterialRow[]) => { window.NextLevel?.setMaterials(items); refresh(); };
+  const addMat = () => setMats([...materials, { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), desc: '', qty: '', price: '' }]);
+  const editMat = (id: string, patch: Partial<MaterialRow>) => setMats(materials.map(m => (m.id === id ? { ...m, ...patch } : m)));
+  const removeMat = (id: string) => setMats(materials.filter(m => m.id !== id));
+  const materialsCard = (
+    <section style={card}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '8px' }}>
+        <h2 style={heading}>MATERIALS</h2>
+        <span style={{ fontSize: '12px', color: MUTED }}>what, how many, price each before tax</span>
+      </div>
+      {materials.length === 0 && (
+        <div style={{ fontSize: '15px', color: MUTED }}>Your material list goes here. The estimate room reads it when it opens this job.</div>
+      )}
+      {materials.map(m => (
+        <div key={m.id} style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingBottom: '12px', borderBottom: '1px solid ' + LINE }}>
+          <AutoText value={m.desc} onChange={v => editMat(m.id, { desc: v })} ariaLabel="Material description"
+            placeholder="Material, as it should read on the sheet" style={{ ...fieldInput, padding: '11px 12px', lineHeight: 1.35 }} />
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end' }}>
+            <label style={{ ...fieldLabel, flex: 1 }}>How many
+              <input value={m.qty} inputMode="decimal" onChange={e => editMat(m.id, { qty: e.target.value })} style={fieldInput} />
+            </label>
+            <label style={{ ...fieldLabel, flex: 1.4 }}>Price each, before tax
+              <input value={m.price} inputMode="decimal" onChange={e => editMat(m.id, { price: e.target.value })} style={fieldInput} />
+            </label>
+            <button aria-label="Remove material" onClick={() => removeMat(m.id)} style={{ flex: 'none', width: '44px', height: '46px', border: 'none', background: 'transparent', color: MUTED, fontSize: '22px', cursor: 'pointer' }}>&times;</button>
+          </div>
+        </div>
+      ))}
+      <button onClick={addMat} style={outlineBtn}>Add a material</button>
+    </section>
+  );
+
   const driveSavedAt = data ? (window.NextLevel?.driveSavedAt(data.id) || 0) : 0;
   const driveSavedLine = driveSavedAt ? 'Last saved to Drive: ' + new Date(driveSavedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not saved to Drive yet.';
   const saveToDrive = async () => {
@@ -633,11 +668,11 @@ export default function CaptureScreen({ onHome, onFull, onTakePhoto }: {
         {wide ? (
           <div style={{ maxWidth: '1100px', margin: '0 auto', padding: '18px 16px 28px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '22px', alignItems: 'start' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>{customerCard}{pictures}</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>{notesCard}{jobNotes}{exportBtn}</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>{notesCard}{jobNotes}{materialsCard}{exportBtn}</div>
           </div>
         ) : (
           <div style={{ padding: '18px 16px 28px', display: 'flex', flexDirection: 'column', gap: '22px' }}>
-            {customerCard}{pictures}{notesCard}{jobNotes}{exportBtn}
+            {customerCard}{pictures}{notesCard}{jobNotes}{materialsCard}{exportBtn}
           </div>
         )}
       </div>

@@ -3,7 +3,7 @@ import Webcam from 'react-webcam';
 import { initNextLevel } from './app';
 import DesignStudio from './design/DesignStudio';
 import { template } from './design/model';
-import CaptureScreen, { type CaptureData, type CapturePatch, type ScratchItem } from './CaptureScreen';
+import CaptureScreen, { type CaptureData, type CapturePatch, type ScratchItem, type MaterialRow } from './CaptureScreen';
 import { BUILD_STAMP } from './buildStamp';
 import { driveError } from './lib/driveError';
 
@@ -22,6 +22,7 @@ declare global {
       getCapture: () => CaptureData | null;
       setCapture: (patch: CapturePatch) => void;
       setScratch: (items: ScratchItem[]) => void;
+      setMaterials: (items: MaterialRow[]) => void;
       setPolish: (patch: { items?: string[] | null; source?: string; undo?: string | null }) => void;
       deleteJob: (id: string) => void;
       photoUrl: (id: string) => Promise<string | null>;

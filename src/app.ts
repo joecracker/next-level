@@ -48,6 +48,7 @@ export function initNextLevel() {
     date?: string;      // Capture screen: matches the Excel's Date
     jobDesc?: string;  // Capture screen: matches the Excel's Description of Job
     jobNotes?: string; // Capture screen: tear-out to debris removal notes
+    materials?: Array<{ id: string; desc: string; qty: string; price: string }>; // Capture screen: materials list (what, how many, price each before tax)
     scratch?: Array<{ id: string; text: string }>; // Capture screen: one-line reminders
     polished?: string[];   // Capture screen: Polish result waiting for "Use this" / "Keep mine"
     polishedFrom?: string; // the Job notes text that list was made from
@@ -136,7 +137,7 @@ export function initNextLevel() {
   function isBlankJob(p: Project): boolean {
     if (p.name !== 'New Project') return false;
     if (p.customer || p.phone || p.email || p.address || p.jobDesc || p.jobNotes) return false;
-    if ((p.photos || []).length || (p.scratch || []).length || (p as any).polished) return false;
+    if ((p.photos || []).length || (p.scratch || []).length || (p.materials || []).length || (p as any).polished) return false;
     if (pagesOf(p).some(pg => hasDesign(pg.design))) return false;
     return true;
   }
@@ -418,6 +419,7 @@ export function initNextLevel() {
         date: p.date || '', jobDesc: p.jobDesc || '', jobNotes: p.jobNotes || '', email: p.email || '',
         polished: p.polished || null, polishedFrom: p.polishedFrom || '', polishUndo: p.polishUndo ?? null,
         scratch: (p.scratch || []).map(s => ({ id: s.id, text: s.text })),
+        materials: (p.materials || []).map(m => ({ id: m.id, desc: m.desc || '', qty: m.qty || '', price: m.price || '' })),
         photos: (p.photos || []).map(ph => ({ id: ph.id, caption: ph.caption || '', note: ph.note || '', timestamp: ph.timestamp })),
       };
     },
@@ -438,6 +440,14 @@ export function initNextLevel() {
       const p = getProject();
       if (!p) return;
       p.scratch = items.map(s => ({ id: String(s.id), text: String(s.text) }));
+      save();
+    },
+    // The Materials card: what, how many, price each before tax. The estimate room reads it from job.json.
+    setMaterials(items: Array<{ id: string; desc: string; qty: string; price: string }>): void {
+      const p = getProject();
+      if (!p) return;
+      p.materials = items.map(m => ({ id: String(m.id), desc: String(m.desc ?? ''), qty: String(m.qty ?? ''), price: String(m.price ?? '') }));
+      p.lastUsed = Date.now();
       save();
     },
     // Keeps the Polish result with the job so leaving the screen never loses it.

@@ -141,6 +141,18 @@ export function initNextLevel() {
     if (pagesOf(p).some(pg => hasDesign(pg.design))) return false;
     return true;
   }
+  // Capture used to have a separate list of one-line reminders. It was removed, so any a job still has move into Job notes.
+  function foldReminders(p: Project): boolean {
+    if (!p.scratch?.length) return false;
+    const lines = p.scratch.map(s => (s.text || '').trim()).filter(Boolean).join('\n');
+    const add = (to: string) => [to.trimEnd(), lines].filter(Boolean).join('\n');
+    if (lines) {
+      p.jobNotes = add(p.jobNotes || '');
+      if (typeof p.polishUndo === 'string') p.polishUndo = add(p.polishUndo); // "Undo polish" must not drop them
+    }
+    delete p.scratch;
+    return true;
+  }
   // What every job list shows: blanks hidden, most recently used on top.
   function visibleJobs(keepCurrent = true): Project[] {
     return recentFirst(projects.filter(p => (keepCurrent && p.id === currentProjectId) || !isBlankJob(p)));
@@ -159,7 +171,7 @@ export function initNextLevel() {
   // isNew=true pushes a new gallery entry; isNew=false replaces an existing
   // photo's bytes in place (re-editing bakes new ink on top of the old — the
   // marks are flat pixels, same as the Cut Once tool it's ported from).
-  async function savePhotoBlob(id: string, blob: Blob, isNew: boolean){
+  async function savePhotoBlob(id: string, blob: Blob, isNew: boolean, note?: string){
     const p = getProject();
     if(!p) return;
     if(!p.photos) p.photos = [];
@@ -178,6 +190,7 @@ export function initNextLevel() {
         });
       } catch { toast('Could not read photo'); return; }
     }
+    if(note !== undefined) photo.note = note;
     if(isNew) p.photos.push(photo);
     save();
     notifyCapture();
@@ -206,7 +219,8 @@ export function initNextLevel() {
   async function editExistingPhoto(id: string){
     const blob = await fetchPhotoBlob(id);
     if(!blob){ toast('Photo not found'); return; }
-    openPhotoBooth({ imageBlob: blob, onSave: (out) => savePhotoBlob(id, out, false) });
+    const note = getProject()?.photos?.find(x => x.id === id)?.note || '';
+    openPhotoBooth({ imageBlob: blob, note, onSave: (out, text) => savePhotoBlob(id, out, false, text) });
   }
 
   async function updateStorageMeter(){
@@ -337,7 +351,7 @@ export function initNextLevel() {
         toast('This picture could not be read');
         return;
       }
-      openPhotoBooth({ imageBlob: src, onSave: (blob) => savePhotoBlob(id, blob, true) });
+      openPhotoBooth({ imageBlob: src, isNew: true, onSave: (blob, note) => savePhotoBlob(id, blob, true, note) });
     }
     const camInput = document.getElementById('photo-input-camera') as HTMLInputElement | null;
     const galInput = document.getElementById('photo-input-gallery') as HTMLInputElement | null;
@@ -360,6 +374,7 @@ export function initNextLevel() {
     projects = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
   }catch(e){ projects = []; }
   projects.forEach(p => {
+    foldReminders(p);
     p.photos = p.photos || [];
     // Leftovers from the very first Design side (test work) are dropped. The Design Studio's saved drawings (pages) are kept.
     delete (p as any).canvas; delete (p as any).takeoffAdj; delete (p as any).customItems; // (never delete p.pages: those are the Design Studio drawings)
@@ -413,6 +428,7 @@ export function initNextLevel() {
     getCapture() {
       const p = getProject();
       if (!p) return null;
+      if (foldReminders(p)) save(); // a job opened from a file or Drive can still carry reminders
       return {
         id: p.id, name: p.name,
         customer: p.customer || '', phone: p.phone || '', address: p.address || '',
@@ -434,12 +450,6 @@ export function initNextLevel() {
       if (typeof patch.customer === 'string' && (p.name === 'New Project' || p.name === prevCustomer)) {
         p.name = patch.customer || 'New Project';
       }
-      save();
-    },
-    setScratch(items: Array<{ id: string; text: string }>): void {
-      const p = getProject();
-      if (!p) return;
-      p.scratch = items.map(s => ({ id: String(s.id), text: String(s.text) }));
       save();
     },
     // The Materials card: what, how many, price each before tax. The estimate room reads it from job.json.

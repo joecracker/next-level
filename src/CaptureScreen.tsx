@@ -93,6 +93,12 @@ function Viewer({ data, rev, startId, wide, onClose }: {
   const idx = data.photos.findIndex(p => p.id === id);
   const photo = data.photos[idx];
   useEffect(() => { if (!photo) onClose(); }, [photo, onClose]);
+  // The note can also be changed on the markup screen; show that here unless it is being typed in.
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = noteRef.current;
+    if (el && photo && document.activeElement !== el && el.value !== photo.note) el.value = photo.note;
+  }, [photo]);
   if (!photo) return null;
   const go = (d: number) => {
     const n = data.photos[idx + d];
@@ -131,7 +137,7 @@ function Viewer({ data, rev, startId, wide, onClose }: {
         <input key={id + 'c'} defaultValue={photo.caption} onChange={e => update({ caption: e.target.value })} placeholder="What is this a picture of?" style={{ ...fieldInput, fontSize: '19px' }} />
       </label>
       <label style={fieldLabel}>Notes on this picture
-        <textarea key={id + 'n'} defaultValue={photo.note} onChange={e => update({ note: e.target.value })} rows={wide ? 5 : 3}
+        <textarea ref={noteRef} key={id + 'n'} defaultValue={photo.note} onChange={e => update({ note: e.target.value })} rows={wide ? 5 : 3}
           placeholder="Odd sizes, things to remember, what happens here..."
           style={{ ...fieldInput, fontSize: '21px', lineHeight: 1.4, padding: '10px 12px', resize: 'vertical' }} />
       </label>
@@ -327,8 +333,6 @@ export default function CaptureScreen({ onHome, onFull, onTakePhoto }: {
   const [rev, setRev] = useState(0);
   const [viewId, setViewId] = useState<string | null>(null);
   const [size, setSize] = useState(readSize());
-  const [newLine, setNewLine] = useState('');
-  const [notesOpen, setNotesOpen] = useState(true);
   const [polishBusy, setPolishBusy] = useState(false);
   const [polishMsg, setPolishMsg] = useState('');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -459,65 +463,6 @@ export default function CaptureScreen({ onHome, onFull, onTakePhoto }: {
             </button>
           ))}
         </div>
-      )}
-    </section>
-  );
-
-  const scratch = data.scratch;
-  const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const addLine = () => {
-    const t = newLine.trim();
-    if (!t) return;
-    window.NextLevel?.setScratch([...scratch, { id: newId(), text: t }]);
-    setNewLine('');
-    refresh();
-  };
-  const editLine = (id: string, text: string) => { window.NextLevel?.setScratch(scratch.map(s => (s.id === id ? { ...s, text } : s))); refresh(); };
-  const removeLine = (id: string) => { window.NextLevel?.setScratch(scratch.filter(s => s.id !== id)); refresh(); };
-  const withNotes = data.photos.map((p, i) => ({ p, i })).filter(x => x.p.note.trim());
-  const noteCount = scratch.length + withNotes.length;
-  const notesShown = wide || notesOpen;
-  const dot = (color: string) => (
-    <span aria-hidden="true" style={{ flex: 'none', width: '10px', height: '10px', borderRadius: '5px', background: color }} />
-  );
-  const notesCard = (
-    <section style={card}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-        <h2 style={heading}>NOTES</h2>
-        {wide ? (
-          <span style={{ fontSize: '12px', color: MUTED }}>quick reminders for yourself</span>
-        ) : (
-          <button onClick={() => setNotesOpen(o => !o)} style={{ minHeight: '40px', padding: '0 12px', border: `1px solid ${MOSS}`, borderRadius: '8px', background: 'transparent', color: TEXT, fontSize: '13px', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
-            {notesOpen ? 'Hide' : `Show (${noteCount})`}
-          </button>
-        )}
-      </div>
-      {notesShown && (
-        <>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
-            <AutoText value={newLine} onChange={setNewLine} onEnter={addLine} enterKeyHint="done"
-              placeholder="Type a reminder, press Enter" style={{ ...fieldInput, flex: 1, minWidth: 0, padding: '11px 12px', lineHeight: 1.35 }} />
-            <button onClick={addLine} style={{ ...solidBtn, minHeight: '46px', padding: '0 18px' }}>Add</button>
-          </div>
-          {noteCount === 0 && (
-            <div style={{ fontSize: '15px', color: MUTED }}>One-liners go here: oak cabinets, brushed nickel faucets, tear out...</div>
-          )}
-          {scratch.map(s => (
-            <div key={s.id} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-              <span style={{ marginTop: '17px', display: 'flex' }}>{dot('#8A9190')}</span>
-              <AutoText value={s.text} onChange={v => editLine(s.id, v)} ariaLabel="Reminder"
-                style={{ flex: 1, minWidth: 0, minHeight: '44px', border: 'none', borderBottom: '1px solid #2A3234', background: 'transparent', fontSize: '18px', lineHeight: 1.35, color: TEXT, fontFamily: 'inherit', padding: '9px 0' }} />
-              <button aria-label="Remove reminder" onClick={() => removeLine(s.id)} style={{ flex: 'none', width: '44px', height: '44px', border: 'none', background: 'transparent', color: MUTED, fontSize: '22px', cursor: 'pointer' }}>&times;</button>
-            </div>
-          ))}
-          {withNotes.map(({ p, i }) => (
-            <button key={p.id} onClick={() => setViewId(p.id)} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', width: '100%', textAlign: 'left', padding: 0, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', color: TEXT }}>
-              <span style={{ marginTop: '8px', display: 'flex' }}>{dot('#8A9190')}</span>
-              <span style={{ flex: 1, minWidth: 0, fontSize: '18px', lineHeight: 1.4, whiteSpace: 'pre-wrap' }}>{p.note}</span>
-              <span style={{ flex: 'none', maxWidth: '38%', fontSize: '12px', fontWeight: 800, color: MOSS, border: '1px solid rgba(138,154,92,0.5)', borderRadius: '8px', padding: '3px 8px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.caption || 'Picture ' + (i + 1)}</span>
-            </button>
-          ))}
-        </>
       )}
     </section>
   );
@@ -668,11 +613,11 @@ export default function CaptureScreen({ onHome, onFull, onTakePhoto }: {
         {wide ? (
           <div style={{ maxWidth: '1100px', margin: '0 auto', padding: '18px 16px 28px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '22px', alignItems: 'start' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>{customerCard}{pictures}</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>{notesCard}{jobNotes}{materialsCard}{exportBtn}</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>{jobNotes}{materialsCard}{exportBtn}</div>
           </div>
         ) : (
           <div style={{ padding: '18px 16px 28px', display: 'flex', flexDirection: 'column', gap: '22px' }}>
-            {customerCard}{pictures}{notesCard}{jobNotes}{materialsCard}{exportBtn}
+            {customerCard}{pictures}{jobNotes}{materialsCard}{exportBtn}
           </div>
         )}
       </div>

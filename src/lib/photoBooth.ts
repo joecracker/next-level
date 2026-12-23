@@ -33,7 +33,9 @@ declare global {
 
 export interface PhotoBoothOptions {
   imageBlob: Blob;                                  // the photo to mark up
-  onSave: (composite: Blob) => void | Promise<void>; // flattened PNG (photo + ink)
+  onSave: (composite: Blob, note: string) => void | Promise<void>; // flattened PNG (photo + ink), plus the typed note
+  note?: string;                                    // the note this picture already has
+  isNew?: boolean;                                  // not stored yet: closing would lose it, so ask first
   title?: string;
 }
 
@@ -110,7 +112,18 @@ function injectStyles() {
     padding:9px 16px;border-radius:12px;font:500 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
     opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;max-width:80vw;
     text-align:center;z-index:10002;}
-  #pb-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}`;
+  #pb-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  #pb-note.has{background:rgba(244,244,242,0.92);color:#0b0b0c;}
+  button.pb-tool.note{width:auto;padding:0 12px;}
+  #pb-notebox{position:fixed;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));
+    top:calc(max(10px,env(safe-area-inset-top)) + 56px);display:none;flex-direction:column;gap:8px;z-index:10001;
+    background:rgba(20,20,22,0.96);border:1px solid rgba(255,255,255,0.18);border-radius:16px;padding:12px;}
+  #pb-notebox.show{display:flex;}
+  #pb-notetext{-webkit-user-select:text;user-select:text;touch-action:auto;width:100%;box-sizing:border-box;resize:none;
+    border-radius:10px;border:1px solid rgba(255,255,255,0.25);background:#0b0b0c;color:#f4f4f2;padding:10px 12px;
+    font:500 18px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
+  #pb-notedone{align-self:flex-end;min-height:44px;padding:0 22px;border:none;border-radius:12px;cursor:pointer;
+    background:var(--maize,#ffcb05);color:#0b2a4a;font-size:15px;font-weight:800;}`;
   const style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
@@ -123,6 +136,10 @@ const OVERLAY_HTML = `
   <div id="pb-marks"></div>
   <div id="pb-toast"></div>
   <div id="pb-heard"></div>
+  <div id="pb-notebox">
+    <textarea id="pb-notetext" rows="4" aria-label="Note for this picture" placeholder="Note for this picture. Type, or use your keyboard's mic."></textarea>
+    <button id="pb-notedone">Done</button>
+  </div>
   <div class="pb-bar secondary">
     <button class="pb-tool small" id="pb-heardbtn" title="What the phone heard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
     <button class="pb-tool small" id="pb-ink" title="Pencil color"><span id="pb-ink-swatch"></span></button>
@@ -142,6 +159,7 @@ const OVERLAY_HTML = `
     <button class="pb-tool mic" id="pb-mic" title="Speak a number">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/></svg>
     </button>
+    <button class="pb-tool note" id="pb-note" title="Note for this picture">Note</button>
     <div class="pb-div"></div>
     <button class="pb-tool save" id="pb-save" title="Save marked photo">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
@@ -997,18 +1015,41 @@ export function openPhotoBooth(opts: PhotoBoothOptions): void {
     actions = [];
   }
 
+  /* ── typed note for this picture ──────────────────────────────────────── */
+  const noteBtn = overlay.querySelector('#pb-note') as HTMLButtonElement;
+  const noteBox = overlay.querySelector('#pb-notebox') as HTMLDivElement;
+  const noteText = overlay.querySelector('#pb-notetext') as HTMLTextAreaElement;
+  const startNote = opts.note || '';
+  noteText.value = startNote;
+  const showNoteState = () => noteBtn.classList.toggle('has', !!noteText.value.trim());
+  const closeNote = () => { noteText.blur(); noteBox.classList.remove('show'); showNoteState(); };
+  noteBox.classList.remove('show');
+  showNoteState();
+  on(noteBtn, 'click', () => {
+    if (noteBox.classList.contains('show')) { closeNote(); return; }
+    stopVoice(); // the number mic and the keyboard mic can't both listen
+    heardEl.classList.remove('show');
+    noteBox.classList.add('show');
+    noteText.focus();
+  });
+  on(overlay.querySelector('#pb-notedone')!, 'click', closeNote);
+
   on(overlay.querySelector('#pb-close')!, 'click', () => {
-    if (actions.length && !window.confirm('Discard markup on this photo?')) return;
+    const ask = opts.isNew ? 'Throw this picture away?'
+      : (actions.length || noteText.value !== startNote) ? 'Discard changes to this picture?' : '';
+    if (ask && !window.confirm(ask)) return;
     close();
   });
   on(overlay.querySelector('#pb-save')!, 'click', async () => {
     const blob = await compositeToBlob();
     if (!blob) { toast('Could not build image'); return; }
+    const note = noteText.value.trim();
     close();
-    await opts.onSave(blob);
+    await opts.onSave(blob, note);
   });
 
-  const onResize = () => setCanvasSize();
+  // While the note box is open the phone keyboard may shrink the screen; resizing the drawing then would cut off ink.
+  const onResize = () => { if (!noteBox.classList.contains('show')) setCanvasSize(); };
   window.addEventListener('resize', onResize);
 
   // boot

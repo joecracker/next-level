@@ -1,4 +1,4 @@
-import { driveConfigured, isDriveConnected, connectBackup, saveBackup, saveJobFolder, listJobBackups, loadJobBackup, saveLibraryFile, loadLibraryFile } from './lib/backup';
+import { driveConfigured, isDriveConnected, connectBackup, saveBackup, saveJobFolder, listJobBackups, loadJobBackup, saveLibraryFile, loadLibraryFile, prepareDrive, hasDriveToken } from './lib/backup';
 import {
   putPhoto, deletePhotoBlob, getDisplayURL, getPhotoBlob, downscaleImage,
   dehydrateProjects, hydrateProjects, estimateStorage, revokeURL,
@@ -101,6 +101,7 @@ export function initNextLevel() {
     if(Date.now() - last < AUTO_BACKUP_INTERVAL_MS) return; // not due yet
     if(driveAutoBackupTimer) clearTimeout(driveAutoBackupTimer);
     driveAutoBackupTimer = setTimeout(async () => {
+      if(!hasDriveToken()) return; // a background backup never opens a Google window
       try{
         const hydrated = await hydrateProjects(projects);
         await saveBackup(hydrated);
@@ -527,6 +528,7 @@ export function initNextLevel() {
       const p = id ? projects.find(x => x.id === id) : getProject();
       if (!p) throw new Error('No job selected');
       if (isBlankJob(p)) throw new Error('Nothing to save yet. Add something to the job first.');
+      await prepareDrive(); // renew now, while the tap still counts; building the PDF can outlast it
       const hydrated = (await hydrateProjects([p]))[0]; // pull picture bytes in so the Drive copy is complete
       let pdf: Blob | undefined;
       {

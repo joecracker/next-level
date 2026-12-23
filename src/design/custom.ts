@@ -7,6 +7,7 @@
 // be resized without redoing its points: the 'box' is the unit square; 'tri' is a right triangle with the
 // right angle at 0,0; 'wedge' is the corner-unit shape (a triangle with small flat ends).
 import { fmtIn, polyArea, type DItem, type Design } from './model';
+import { hasDriveToken } from '../lib/backup';
 
 export type PartShape = 'box' | 'tri' | 'wedge';
 export type PartMat = 'paint' | 'tile' | 'wood' | 'stone';
@@ -140,7 +141,7 @@ export async function pushPieces(): Promise<boolean> {
 }
 /** Merge the Drive copy with this device's copy, keep both up to date, and return the result. */
 export async function syncPieces(): Promise<Saved[]> {
-  const nl = NLW(); if (!driveReady() || !nl?.loadLibrary) return loadPieces();
+  const nl = NLW(); if (!driveReady() || !hasDriveToken() || !nl?.loadLibrary) return loadPieces(); // opening a menu never pops a Google window
   try {
     const remote: any = await nl.loadLibrary(FILE);
     const gone = new Set<string>([...goneIds(), ...(Array.isArray(remote?.gone) ? remote.gone.map(String) : [])]);

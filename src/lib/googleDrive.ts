@@ -131,7 +131,7 @@ function learnAccountHint(accessToken: string) {
     });
 }
 
-export async function connectDrive(clientId: string, silent = false): Promise<void> {
+export async function connectDrive(clientId: string): Promise<void> {
   if (!clientId) {
     throw new Error('Google Client ID not configured. See GOOGLE_DRIVE_SETUP.md.');
   }
@@ -157,7 +157,7 @@ export async function connectDrive(clientId: string, silent = false): Promise<vo
         reject(new Error(err?.type || 'Google sign-in was cancelled or failed'));
       },
     });
-    tokenClient.requestAccessToken({ prompt: silent ? 'none' : (cachedToken || wasSignedIn() ? '' : 'consent') });
+    tokenClient.requestAccessToken({ prompt: cachedToken || wasSignedIn() ? '' : 'consent' });
   });
 }
 
@@ -177,52 +177,35 @@ export function disconnectDrive() {
   }
 }
 
-// Google's pass lasts about an hour. A new one can only be
-// asked for right after a tap: browsers block Google's window otherwise, which is why a renewal in the
-// middle of filing (after the PDF or Excel was built) used to fail and look like being signed out.
-// So when this browser has signed in before and the pass is missing or about to run out, the next tap
-// anywhere in the app renews it in the background, before any Drive work needs it.
+// Google's pass lasts about an hour. Asking for a new one opens a Google window, which browsers only allow right
+// after a tap. So a window is only ever asked for when something that uses Drive was just tapped: never on random
+// taps or scrolls, and never from a background job.
 let renewing: Promise<void> | null = null;
-const TAP_CLIENT_ID: string = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID || '';
-function needsRenewal(): boolean {
-  return wasSignedIn() && !(cachedToken && cachedToken.expiresAt > Date.now() + 5 * 60 * 1000);
-}
-function renewOnTap() {
-  if (!TAP_CLIENT_ID || renewing || !needsRenewal() || !window.google?.accounts?.oauth2) return;
-  renewing = connectDrive(TAP_CLIENT_ID, false)
-    .catch(() => {
-      /* the next Drive step says what to do */
-    })
-    .finally(() => {
-      renewing = null;
-    });
-}
-if (typeof window !== 'undefined') {
-  window.addEventListener('pointerdown', renewOnTap, true);
-  window.addEventListener('keydown', renewOnTap, true);
-  // Have Google's sign-in code ready, so a tap can renew straight away.
-  if (wasSignedIn()) void loadGisScript().catch(() => {});
+// Have Google's sign-in code ready, so that tap can renew straight away.
+if (typeof window !== 'undefined' && wasSignedIn()) void loadGisScript().catch(() => {});
+
+/** True when Drive can be used right now without opening any Google window. */
+export function hasDriveToken(): boolean {
+  return Boolean(cachedToken && cachedToken.expiresAt > Date.now());
 }
 
-async function ensureToken(clientId: string): Promise<string> {
-  if (cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.accessToken;
-  if (renewing) await renewing; // the tap that started this is already renewing the pass
-  if (cachedToken && cachedToken.expiresAt > Date.now()) return cachedToken.accessToken;
-  if (wasSignedIn()) {
-    // Signed in before: try a quiet renewal. If Google wants a tap, keep the remembered sign-in
-    // (so the next tap renews it) and say so plainly.
-    try {
-      await connectDrive(clientId, true);
-    } catch {
+/** `minLeft`: renew early if less than this much time is left (for work that takes a while before it uploads). */
+export async function ensureToken(clientId: string, minLeft = 0): Promise<string> {
+  if (cachedToken && cachedToken.expiresAt > Date.now() + minLeft) return cachedToken.accessToken;
+  if (!renewing) {
+    const tapped = (navigator as any).userActivation?.isActive ?? true;
+    if (!tapped) {
+      if (hasDriveToken()) return cachedToken!.accessToken;
       throw new Error('Google needs one more tap to renew the sign-in. Tap the button again.');
     }
-  } else {
-    await connectDrive(clientId);
+    renewing = connectDrive(clientId).finally(() => {
+      renewing = null;
+    });
   }
+  await renewing;
   if (!cachedToken) throw new Error('Could not get a Google Drive access token');
   return cachedToken.accessToken;
 }
-
 async function findFile(accessToken: string, folderId: string, fileName: string): Promise<string | null> {
   const escaped = fileName.replace(/'/g, "\\'");
   const q = encodeURIComponent(`'${folderId}' in parents and name = '${escaped}' and trashed = false`);

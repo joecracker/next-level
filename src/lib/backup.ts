@@ -1,5 +1,7 @@
 import {
   connectDrive,
+  ensureToken,
+  hasDriveToken,
   disconnectDrive,
   isDriveConnected,
   saveToDrive,
@@ -40,7 +42,11 @@ function cfg(): DriveBackupConfig {
   return { clientId: CLIENT_ID, folderName: FOLDER_NAME, fileName: deviceFileName() };
 }
 
-export { isDriveConnected, disconnectDrive };
+export { isDriveConnected, disconnectDrive, hasDriveToken };
+/** Call first in a tap that will upload after some slow work, so any renewal happens while the tap still counts. */
+export async function prepareDrive(): Promise<void> {
+  await ensureToken(CLIENT_ID, 5 * 60 * 1000);
+}
 
 export async function connectBackup(): Promise<void> {
   await connectDrive(CLIENT_ID);
